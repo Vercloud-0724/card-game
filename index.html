@@ -304,6 +304,12 @@ h1.game-title .gold{color:var(--red)}
 .trophy .steps{display:flex;gap:4px}
 .trophy .steps i{width:11px;height:11px;border-radius:50%;background:var(--panel2);border:1px solid var(--line)}
 .trophy .steps i.on{background:var(--gold2);border-color:var(--gold)}
+.trophy .steps i.on.s0{background:#e8ecf1;border-color:#8d98ac}
+.trophy .steps i.on.s1{background:#6aa8ff;border-color:#1d4fc0}
+.trophy .steps i.on.s2{background:#b98cff;border-color:#5a2ac0}
+.trophy .steps i.on.s3{background:#ffb347;border-color:#c96a08}
+.trophy .steps i.on.s4{background:linear-gradient(135deg,#ff8fc0,#ffd76a 40%,#7be0a3 70%,#5fc6e8);border-color:#7a3fe0}
+.trophy .tcount{font-size:12.5px;font-weight:800;color:var(--muted)}
 /* 图鉴 */
 .tabs{display:flex;gap:8px;margin:10px 0}
 .tabs button{flex:1;padding:10px;border-radius:12px;background:var(--cream);border:1.5px solid var(--line2);color:var(--navy);font-weight:800}
@@ -919,8 +925,7 @@ button.skill:active .arrow{transform:translateX(2px)}
 .type-filter button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(20,20,42,.85)}
 .type-filter button.sel{background:var(--navy);color:var(--cream);
   box-shadow:0 0 0 2.5px #fff6e0,0 0 0 5px #14142a}
-.mini-card .mt-type{margin-left:auto;flex:0 0 auto;font-size:9.5px;font-weight:900;color:var(--red);
-  border:1.2px solid var(--red);border-radius:999px;padding:0 5px;line-height:1.5}
+/* 小卡不显示国家队/俱乐部标签（手机上挤不全），大卡详情里仍显示 */
 
 /* ===== 卡面分工 =====
    正面只做「一眼认人」：人物、名字、等级、能力、位置、国籍/球队、巅峰年份；
@@ -1023,7 +1028,7 @@ button.skill:active .arrow{transform:translateX(2px)}
 
     <section id="marketView" class="view" hidden>
       <h2>市场</h2>
-      <p class="sub">货架每 5 分钟重置，卡包免费领取。</p>
+      <p class="sub">货架每 5 分钟重置；基础包 ×5 每 15 分钟送一次。卡包免费领取。</p>
       <div id="marketFree"></div>
       <div class="market-bar"><span id="marketTimer"></span><button class="pill-btn" id="claimAllBtn">一键领取</button></div>
       <div class="offer-grid" id="marketGrid"></div>
@@ -1031,7 +1036,7 @@ button.skill:active .arrow{transform:translateX(2px)}
 
     <section id="trophyView" class="view" hidden>
       <h2>奖杯 <span id="trophyCount" style="font-size:17px;color:var(--gold)"></span></h2>
-      <p class="sub">达成目标点亮奖杯阶梯，没有需要领取的奖励。</p>
+      <p class="sub">每条成就 5 档：白 → 蓝 → 紫 → 金 → 彩虹（全家福单档彩虹）。达成弹横幅并给经验（白 +2 · 蓝 +4 · 紫 +8 · 金 +16 · 彩虹 +32）。</p>
       <div class="trophy-list" id="trophyList"></div>
     </section>
 
@@ -1466,7 +1471,9 @@ let save;
 function freshSave(){return{packs:{base:10},current:'base',owned:{},favorites:[],draws:0,seq:0,
   level:{lv:1,charge:0,tints:[]},chests:0,sound:true,
   market:{slot:'',offers:[],claimed:[],goldClaimLevel:0,baseAt:0},
-  giftDay:{day:'',count:0},trophySeen:{}}}
+  giftDay:{day:'',count:0},trophySeen:{},
+  ach:{packKinds:[],goldOpened:0,doubleJoy:0,luckyStreak:0,luckyBest:0,
+    unluckyStreak:0,unluckyBest:0,marketClaims:0,giftSent:0,giftClaimed:0}}}
 try{const _s=localStorage.getItem('qiu-xing-kai-qia-save');save=_s?Object.assign(freshSave(),JSON.parse(_s)):freshSave()}catch(e){save=freshSave()}
 setInterval(()=>{try{localStorage.setItem('qiu-xing-kai-qia-save',JSON.stringify(save))}catch(e){}},1000);
 addEventListener('beforeunload',()=>{try{localStorage.setItem('qiu-xing-kai-qia-save',JSON.stringify(save))}catch(e){}});
@@ -1559,22 +1566,40 @@ function commitDrawn(drawnList){
   }
   return newIds;
 }
-function gainExp(grades){
-  let ups=0;
-  for(const g of grades){
-    let n=LEVEL_CHARGE[g];
-    while(n>0){
-      const room=10-save.level.charge;
-      const take=Math.min(room,n);
-      save.level.charge+=take;n-=take;
-      for(let i=0;i<take;i++)save.level.tints.push(g);
-      if(save.level.charge>=10){save.level.lv++;save.level.charge=0;save.level.tints=[];save.chests++;ups++}
-    }
+function gainCharge(amount,tint){
+  let ups=0,n=amount;
+  while(n>0){
+    const room=10-save.level.charge;
+    const take=Math.min(room,n);
+    save.level.charge+=take;n-=take;
+    for(let i=0;i<take;i++)save.level.tints.push(tint);
+    if(save.level.charge>=10){save.level.lv++;save.level.charge=0;save.level.tints=[];save.chests++;ups++}
   }
   return ups;
 }
-function afterOpen(drawnList,packCount){
+function gainExp(grades){
+  let ups=0;
+  for(const g of grades)ups+=gainCharge(LEVEL_CHARGE[g],g);
+  return ups;
+}
+function afterOpen(drawnList,packCount,packKey){
   save.draws+=packCount;
+  /* 行为类成就计数：尝鲜（开过的卡包种类）/淘金/双喜/欧气/非酋，按包逐包算；
+     连开时 drawnList 是逐包顺序拼的，礼物领取 packCount=0 不计。 */
+  if(packKey&&packCount>0){
+    const a=ensureAch();
+    if(!a.packKinds.includes(packKey))a.packKinds.push(packKey);
+    if(packKey==='gold'||packKey==='goldFamous')a.goldOpened+=packCount;
+    const size=Math.max(1,Math.round(drawnList.length/packCount));
+    for(let i=0;i<drawnList.length;i+=size){
+      const pack=drawnList.slice(i,i+size);
+      if(pack.filter(d=>d.card.grade>=2).length>=2)a.doubleJoy++;
+      if(pack.some(d=>d.card.grade>=1)){a.luckyStreak++;a.luckyBest=Math.max(a.luckyBest,a.luckyStreak)}
+      else a.luckyStreak=0;
+      if(pack.every(d=>d.card.grade===0)){a.unluckyStreak++;a.unluckyBest=Math.max(a.unluckyBest,a.unluckyStreak)}
+      else a.unluckyStreak=0;
+    }
+  }
   const ups=gainExp(drawnList.map(d=>d.card.grade));
   if(ups>0){sfx('level');showBanner('升级！Lv.'+save.level.lv,'宝箱 +'+ups+' · 普通包高稀有概率提升')}
   checkTrophies();
@@ -2300,9 +2325,16 @@ function showTalent(name,tier){
 let toastTimer=0;
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600)}
-let bannerTimer=0;
-function showBanner(title,sub){const b=$('banner');b.innerHTML=esc(title)+(sub?`<small>${esc(sub)}</small>`:'');
-  b.classList.add('show');clearTimeout(bannerTimer);bannerTimer=setTimeout(()=>b.classList.remove('show'),3200)}
+let bannerTimer=0;const bannerQueue=[];let bannerShowing=false;
+function showBanner(title,sub){bannerQueue.push([title,sub]);if(!bannerShowing)nextBanner()}
+function nextBanner(){
+  const item=bannerQueue.shift(),b=$('banner');
+  if(!item){bannerShowing=false;b.classList.remove('show');return}
+  bannerShowing=true;
+  b.innerHTML=esc(item[0])+(item[1]?`<small>${esc(item[1])}</small>`:'');
+  b.classList.add('show');clearTimeout(bannerTimer);
+  bannerTimer=setTimeout(()=>{b.classList.remove('show');setTimeout(nextBanner,200)},3000);
+}
 function openDialog(html){$('dlgBody').innerHTML=html;const d=$('dlg');if(!d.open)d.showModal()}
 function closeDialog(){const d=$('dlg');if(d.open)d.close()}
 function flashFx(grade){
@@ -2476,7 +2508,7 @@ function tearOpen(){
   save.packs[key]--;if(!save.packs[key])delete save.packs[key];
   const sorted=drawn.slice().sort((a,b)=>a.card.grade-b.card.grade||a.card.ability-b.card.ability);
   commitDrawn(sorted);
-  afterOpen(sorted,1);
+  afterOpen(sorted,1,key);
   playOpenFx(key,sorted,()=>{
     opening=false;
     startReveal(sorted,{title:PACKS[key].name+(themeLabel?' · '+themeLabel:''),packKey:key,fresh:true});
@@ -2728,6 +2760,7 @@ document.addEventListener('keydown',e=>{
   if(e.code==='ArrowLeft')$('prevCardBtn').click();
 });
 /* 礼物码 */
+let pendingTrophyCheck=false; /* 送礼物时弹窗盖着横幅，关弹窗后再检查成就 */
 function giftCodeFor(d){
   const payload=d.card.id+'|'+d.finish;
   const chk=hashStr(payload+'gift').toString(36);
@@ -2748,6 +2781,7 @@ function fallbackCopy(text,done){
 $('giftCodeBtn').addEventListener('click',()=>{
   if(!reveal)return;const d=reveal.list[reveal.index];
   const code=giftCodeFor(d);
+  ensureAch().giftSent++;pendingTrophyCheck=true;
   openDialog(`<h2>送出礼物码</h2><p>把这张「${esc(d.card.name)}」${GRADES[d.card.grade]} 的礼物码发给朋友，
     对方在「礼物」里输入即可收下这张卡（你的卡不会消失）。</p>
     <textarea readonly id="giftCodeText">${esc(code)}</textarea>
@@ -2768,7 +2802,7 @@ function miniCardHtml(d,idx){
       ${pixelPlayer(c,42)}
       ${save.favorites.includes(c.id)?'<span class="fav-mark">♥</span>':''}</span>
     <span class="mc-bar"><span class="nm" style="${pnameSize(c.name,14.5)}">${esc(c.name)}${d.isNew?' <span style="color:#e3bc4e;font-size:11px">新卡</span>':''}</span></span>
-    <span class="mt"><span class="mt-line mt-role">${flagSvg(c.nation)}<span>${esc(c.role)}</span><span class="mt-type">${typeName(c)}</span></span><span class="mt-line">${esc(c.team)} <span class="mt-year">${esc(spanText(c,true))}</span></span></span>
+    <span class="mt"><span class="mt-line mt-role">${flagSvg(c.nation)}<span>${esc(c.role)}</span></span><span class="mt-line">${esc(c.team)} <span class="mt-year">${esc(spanText(c,true))}</span></span></span>
     ${(save.owned[c.id]&&save.owned[c.id].n>1)?`<span class="copies">×${save.owned[c.id].n}</span>`:''}
   </button>`;
 }
@@ -2798,7 +2832,7 @@ function runBatch(key,n){
   for(let i=0;i<n;i++){const{drawn}=openPackDraw(key);all.push(...drawn)}
   save.packs[key]-=n;if(save.packs[key]<=0)delete save.packs[key];
   commitDrawn(all);
-  afterOpen(all,n);
+  afterOpen(all,n,key);
   /* 总览用的降序列表先备好，但不直接跳过去：连开也要先播开包动画，
      再按稀有度升序一张一张看（压轴最高稀有度最后揭晓），
      只有点「跳过」（或看完最后一张点「查看全部」）才一次显示全部。 */
@@ -2880,7 +2914,8 @@ $('chestBtn').addEventListener('click',()=>{
 });
 
 /* ============ 市场 ============ */
-const SHELF_MS=5*60*1000;
+const SHELF_MS=5*60*1000; /* 货架 5 分钟重置 */
+const BASE_MS=15*60*1000; /* 基础包 ×5 是 15 分钟一送，和货架不是同一个冷却 */
 function shelfKinds(cat){return Object.keys(PACKS).filter(k=>PACKS[k].shelf===cat&&k!=='base')}
 function marketState(){
   const slot='5m#'+Math.floor(Date.now()/SHELF_MS);
@@ -2899,7 +2934,7 @@ function marketState(){
   return m;
 }
 function goldNeed(){return (Math.floor(save.market.goldClaimLevel/10)+1)*10}
-function baseLeft(){return Math.max(0,(save.market.baseAt||0)+5*60*1000-Date.now())}
+function baseLeft(){return Math.max(0,(save.market.baseAt||0)+BASE_MS-Date.now())}
 function freeCount(){
   const m=marketState();
   return m.offers.length-m.claimed.length+(save.level.lv>=goldNeed()?1:0)+(baseLeft()?0:1);
@@ -2930,20 +2965,20 @@ function renderMarket(){
     <div class="offer free-offer">
       <span class="mini-pack" style="${artStyle('base')}">${miniPackFace('base','×5 包')}</span>
       <div class="info"><b>基础包 ×5</b> <span class="shelf-tag">补给</span>
-        <p>${left?'冷却中，<span id="baseTimer"></span> 后可再领':'领完 5 分钟后可再领'}</p></div>
+        <p>${left?'冷却中，<span id="baseTimer"></span> 后可再领（每 15 分钟送 ×5）':'每 15 分钟送一次，领完 15 分钟后可再领'}</p></div>
       <button class="claim" id="claimBase" ${left?'disabled':''}>免费领取</button></div>`;
   $('marketGrid').innerHTML=m.offers.map((k,i)=>offerHtml(k,i,m.claimed.includes(i))).join('');
   tickMarketTimer();updateMarketBadge();
   const cg=$('claimGold');if(cg)cg.addEventListener('click',()=>{
-    save.market.goldClaimLevel=need;addPacks('goldFamous',1);sfx('claim');
-    toast('黄金名人包已收入卡包栏');renderMarket();renderHome()});
+    save.market.goldClaimLevel=need;addPacks('goldFamous',1);ensureAch().marketClaims+=1;sfx('claim');
+    toast('黄金名人包已收入卡包栏');renderMarket();renderHome();checkTrophies()});
   const cb=$('claimBase');if(cb)cb.addEventListener('click',()=>{
-    save.market.baseAt=Date.now();addPacks('base',5);sfx('claim');
-    toast('基础包 ×5 已收入卡包栏');renderMarket();renderHome()});
+    save.market.baseAt=Date.now();addPacks('base',5);ensureAch().marketClaims+=5;sfx('claim');
+    toast('基础包 ×5 已收入卡包栏');renderMarket();renderHome();checkTrophies()});
   document.querySelectorAll('[data-claim]').forEach(b=>b.addEventListener('click',()=>{
     const i=Number(b.dataset.claim);if(m.claimed.includes(i))return;
-    m.claimed.push(i);addPacks(m.offers[i],1);sfx('claim');
-    toast(PACKS[m.offers[i]].name+'已收入卡包栏');renderMarket();renderHome()}));
+    m.claimed.push(i);addPacks(m.offers[i],1);ensureAch().marketClaims+=1;sfx('claim');
+    toast(PACKS[m.offers[i]].name+'已收入卡包栏');renderMarket();renderHome();checkTrophies()}));
 }
 function tickMarketTimer(){
   const el=$('marketTimer');if(!el)return;
@@ -2957,71 +2992,164 @@ $('claimAllBtn').addEventListener('click',()=>{
   /* 一键领取只领货架上的卡包；上方黄金名人包、基础包不在一键领取内，各自单独领 */
   const m=marketState();let n=0;
   m.offers.forEach((k,i)=>{if(!m.claimed.includes(i)){m.claimed.push(i);addPacks(k,1);n++}});
+  if(n)ensureAch().marketClaims+=n;
   sfx('claim');toast(n?'一键领取完成，共 '+n+' 包':'货架上暂时没有可领取的卡包');
-  renderMarket();renderHome();
+  renderMarket();renderHome();checkTrophies();
 });
 
 /* ============ 奖杯 ============ */
+/* 每条成就 5 档（白→蓝→紫→金→彩虹），全家福单档彩虹；达成弹横幅并给经验。
+   旧存档的 trophySeen 按原 id 保留：首次进入新系统时把当前已达成阶数静默对齐
+   （migrateTrophies），之后新达成的阶梯才弹横幅给经验，不重复发、不丢记录。
+   常来/夜猫子/早起已删；位置大师保留（原「位置全」改名，id 仍是 pos）。 */
+const TROPHY_XP=[2,4,8,16,32];
+const TROPHY_TIER_NAMES=['白','蓝','紫','金','彩虹'];
+/* 现役判定按球员本人：他在卡池里任一张卡的效力期到 2026（至今）就算现役，
+   其余算退役传奇。同一球员的国家队卡和俱乐部卡口径一致。 */
+const ACTIVE_PLAYERS=new Set(POOL.filter(c=>c.span[1]>=2026).map(c=>c.en));
+function defaultAch(){return{packKinds:[],goldOpened:0,doubleJoy:0,luckyStreak:0,luckyBest:0,
+  unluckyStreak:0,unluckyBest:0,marketClaims:0,giftSent:0,giftClaimed:0}}
+function ensureAch(){
+  if(!save.ach||typeof save.ach!=='object')save.ach=defaultAch();
+  const d=defaultAch();for(const k in d)if(save.ach[k]===undefined)save.ach[k]=d[k];
+  if(!Array.isArray(save.ach.packKinds))save.ach.packKinds=[];
+  if(!save.trophySeen||typeof save.trophySeen!=='object')save.trophySeen={};
+  return save.ach;
+}
 function ownedCards(){return Object.keys(save.owned).map(id=>cardOf(id)).filter(Boolean)}
 function trophyStats(){
+  ensureAch();
   const cards=ownedCards();
   const tiers=[0,0,0,0,0];cards.forEach(c=>tiers[c.grade]++);
   const nations=new Map();cards.forEach(c=>nations.set(c.nation,(nations.get(c.nation)||0)+1));
+  const leagues=new Set();cards.forEach(c=>{if(c.league&&c.league!=='其他联赛')leagues.add(c.league)});
   const eras=[[1970,1989],[1990,1999],[2000,2009],[2010,2019],[2020,2026]]
     .map(([a,b])=>cards.filter(c=>c.peak>=a&&c.peak<=b).length);
   const pos=[0,1,2,3].map(i=>cards.filter(c=>c.posg===i).length);
-  const leagues=['英超','西甲','德甲','意甲','法甲'].map(l=>cards.filter(c=>c.league===l).length);
+  const dualMap=new Map();
+  cards.forEach(c=>dualMap.set(c.en,(dualMap.get(c.en)||0)|(c.type?2:1)));
+  const talents=new Set();cards.forEach(c=>talentsOf(c).forEach(t=>talents.add(t)));
+  const stat90=[0,0,0,0,0,0];let extreme=0,hex=0,legend=0,newstar=0;
+  cards.forEach(c=>{
+    c.stats.forEach((v,i)=>{if(v>=90)stat90[i]++});
+    if(Math.max(...c.stats)>=95)extreme++;
+    if(Math.min(...c.stats)>=75)hex++;
+    if(ACTIVE_PLAYERS.has(c.en))newstar++;else legend++;
+  });
+  const a=save.ach;
   return{tiers,nations:nations.size,home:Math.max(0,...nations.values()),
-    eraMin:Math.min(...eras),posMin:Math.min(...pos),leagueMin:Math.min(...leagues),
-    nat:cards.filter(c=>c.type===0).length,
-    club:cards.filter(c=>c.type===1).length};
+    leagues:leagues.size,eraMin:Math.min(...eras),posMin:Math.min(...pos),
+    nat:cards.filter(c=>c.type===0).length,club:cards.filter(c=>c.type===1).length,
+    legend,newstar,dual:[...dualMap.values()].filter(m=>m===3).length,
+    extreme,hex,talents:talents.size,stat90,
+    fresh:a.packKinds.filter(k=>PACKS[k]).length,
+    goldOpened:a.goldOpened||0,doubleJoy:a.doubleJoy||0,
+    luckyBest:a.luckyBest||0,unluckyBest:a.unluckyBest||0,
+    marketClaims:a.marketClaims||0,giftTotal:(a.giftSent||0)+(a.giftClaimed||0),
+    totalDone:0};
 }
 const TROPHIES=[
-  {id:'open',name:'开包',icon:'📦',goal:n=>'开启 '+n+' 包',steps:[10,50,150,400,800],value:()=>save.draws},
-  {id:'cards',name:'收藏',icon:'🗂️',goal:n=>'收录 '+n+' 张不同的球星卡',steps:[25,100,300,700,1200],value:()=>ownedCount()},
-  {id:'level',name:'等级',icon:'⭐',goal:n=>'升到 '+n+' 级',steps:[5,15,30,50,80],value:()=>save.level.lv},
-  {id:'r',name:'R',icon:'🔵',goal:n=>'拥有 '+n+' 张 R',steps:[10,50,150,400,700],value:s=>s.tiers[1]},
-  {id:'sr',name:'SR',icon:'🟣',goal:n=>'拥有 '+n+' 张 SR',steps:[1,10,40,120,250],value:s=>s.tiers[2]},
-  {id:'ssr',name:'SSR',icon:'🟠',goal:n=>'拥有 '+n+' 张 SSR',steps:[1,5,15,40,80],value:s=>s.tiers[3]},
-  {id:'ur',name:'UR',icon:'🌈',goal:n=>'拥有 '+n+' 张 UR',steps:[1,3,6,10],value:s=>s.tiers[4]},
+  {id:'open',name:'开包',icon:'📦',goal:n=>'开启 '+n+' 包',steps:[50,300,1000,2500,3600],value:()=>save.draws},
+  {id:'cards',name:'收藏',icon:'🗂️',goal:n=>'收录 '+n+' 张不同的球星卡',steps:[50,300,1000,2000,3000],value:()=>ownedCount()},
+  {id:'level',name:'等级',icon:'⭐',goal:n=>'升到 '+n+' 级',steps:[10,30,80,110,160],value:()=>save.level.lv},
+  {id:'r',name:'R',icon:'🔵',goal:n=>'拥有 '+n+' 张 R',steps:[10,100,300,600,1000],value:s=>s.tiers[1]},
+  {id:'sr',name:'SR',icon:'🟣',goal:n=>'拥有 '+n+' 张 SR',steps:[1,20,80,180,300],value:s=>s.tiers[2]},
+  {id:'ssr',name:'SSR',icon:'🟠',goal:n=>'拥有 '+n+' 张 SSR',steps:[1,5,15,25,40],value:s=>s.tiers[3]},
+  {id:'ur',name:'UR',icon:'🌈',goal:n=>'拥有 '+n+' 张 UR',steps:[1,2,3,4,6],value:s=>s.tiers[4]},
   {id:'rainbow',name:'全家福',icon:'🎴',goal:n=>'集齐 '+n+' 种稀有度',steps:[5],value:s=>s.tiers.filter(Boolean).length},
-  {id:'nations',name:'环游',icon:'🌍',goal:n=>'收集 '+n+' 个国家的球星',steps:[10,25,45,65,85],value:s=>s.nations},
-  {id:'home',name:'同乡会',icon:'🏳️',goal:n=>'同一个国家收集 '+n+' 人',steps:[10,30,60,100,140],value:s=>s.home},
-  {id:'eras',name:'穿越',icon:'⏳',goal:n=>'五个年代各收集 '+n+' 人',steps:[2,8,20,45,80],value:s=>s.eraMin},
-  {id:'pos',name:'位置大师',icon:'🧩',goal:n=>'门将/后卫/中场/前锋各收集 '+n+' 人',steps:[5,20,50,100,160],value:s=>s.posMin},
-  {id:'league',name:'联赛巡礼',icon:'🗺️',goal:n=>'五大联赛各收集 '+n+' 人',steps:[2,8,20,40,60],value:s=>s.leagueMin},
-  {id:'nat',name:'国家队',icon:'🏆',goal:n=>'收集 '+n+' 张国家队卡',steps:[10,40,100,200,320],value:s=>s.nat},
-  {id:'club',name:'俱乐部',icon:'🏟️',goal:n=>'收集 '+n+' 张俱乐部卡',steps:[10,40,100,200,320],value:s=>s.club},
-  {id:'fav',name:'收藏家',icon:'♥',goal:n=>'收藏 '+n+' 张卡',steps:[1,10,30,60,100],value:()=>save.favorites.length},
+  {id:'nations',name:'环游',icon:'🌍',goal:n=>'收集 '+n+' 个国家的球星',steps:[20,40,65,85,100],value:s=>s.nations},
+  {id:'home',name:'同乡会',icon:'🏳️',goal:n=>'同一个国家收集 '+n+' 张卡',steps:[30,80,140,170,200],value:s=>s.home},
+  {id:'league',name:'联赛通',icon:'🗺️',goal:n=>'收集 '+n+' 个不同联赛的俱乐部卡（不含其他联赛）',steps:[10,18,26,30,32],value:s=>s.leagues},
+  {id:'eras',name:'穿越',icon:'⏳',goal:n=>'五个年代各收集 '+n+' 张卡',steps:[10,30,50,80,100],value:s=>s.eraMin},
+  {id:'legend',name:'传奇',icon:'👑',goal:n=>'收集 '+n+' 张退役传奇的卡',steps:[20,60,120,200,300],value:s=>s.legend},
+  {id:'newstar',name:'新星',icon:'🌱',goal:n=>'收集 '+n+' 张现役球员的卡',steps:[20,60,120,200,300],value:s=>s.newstar},
+  {id:'pos',name:'位置大师',icon:'🧩',goal:n=>'门将/后卫/中场/前锋各收集 '+n+' 张卡',steps:[20,50,100,130,160],value:s=>s.posMin},
+  {id:'dual',name:'双栖',icon:'👥',goal:n=>n+' 名球员的国家队卡与俱乐部卡都集齐',steps:[5,20,50,80,100],value:s=>s.dual},
+  {id:'nat',name:'国家队',icon:'🎽',goal:n=>'收集 '+n+' 张国家队卡',steps:[50,100,200,400,800],value:s=>s.nat},
+  {id:'club',name:'俱乐部',icon:'🏟️',goal:n=>'收集 '+n+' 张俱乐部卡',steps:[50,100,200,400,800],value:s=>s.club},
+  {id:'extreme',name:'极致',icon:'💥',goal:n=>'单项能力 95+ 的卡收集 '+n+' 张',steps:[1,5,10,15,20],value:s=>s.extreme},
+  {id:'hex',name:'六边形',icon:'⬢',goal:n=>'六项能力都不低于 75 的卡收集 '+n+' 张',steps:[1,5,10,20,30],value:s=>s.hex},
+  {id:'erudite',name:'博学',icon:'📚',goal:n=>'集齐 '+n+' 种能力天赋',steps:[10,15,19,21,23],value:s=>s.talents},
+  {id:'stat0',name:'速度',icon:'💨',goal:n=>'速度 90+ 的卡收集 '+n+' 张',steps:[5,15,30,45,60],value:s=>s.stat90[0]},
+  {id:'stat1',name:'射门',icon:'🎯',goal:n=>'射门 90+ 的卡收集 '+n+' 张',steps:[3,10,20,30,40],value:s=>s.stat90[1]},
+  {id:'stat2',name:'传球',icon:'🧭',goal:n=>'传球 90+ 的卡收集 '+n+' 张',steps:[3,10,20,30,40],value:s=>s.stat90[2]},
+  {id:'stat3',name:'盘带',icon:'🌀',goal:n=>'盘带 90+ 的卡收集 '+n+' 张',steps:[5,15,30,45,60],value:s=>s.stat90[3]},
+  {id:'stat4',name:'防守',icon:'🧱',goal:n=>'防守 90+ 的卡收集 '+n+' 张',steps:[1,5,10,15,20],value:s=>s.stat90[4]},
+  {id:'stat5',name:'身体',icon:'💪',goal:n=>'身体 90+ 的卡收集 '+n+' 张',steps:[1,5,10,15,20],value:s=>s.stat90[5]},
+  {id:'fresh',name:'尝鲜',icon:'🍽️',goal:n=>'开过 '+n+' 种不同的卡包（共 '+Object.keys(PACKS).length+' 种）',steps:[3,10,25,40,55],value:s=>s.fresh},
+  {id:'goldrush',name:'淘金',icon:'⛏️',goal:n=>'开启 '+n+' 个黄金包/黄金名人包',steps:[1,5,15,30,45],value:s=>s.goldOpened},
+  {id:'double',name:'双喜',icon:'🎉',goal:n=>'一包开出 2 张 SR+ 共 '+n+' 次',steps:[1,5,10,15,20],value:s=>s.doubleJoy},
+  {id:'lucky',name:'欧气',icon:'🍀',goal:n=>'连续 '+n+' 包每包至少 1 张 R+',steps:[3,5,7,9,10],value:s=>s.luckyBest},
+  {id:'unlucky',name:'非酋',icon:'🌧️',goal:n=>'连续 '+n+' 包全是 N',steps:[3,6,9,10,12],value:s=>s.unluckyBest},
+  {id:'regular',name:'常客',icon:'🛒',goal:n=>'市场累计领取 '+n+' 包',steps:[10,40,100,180,250],value:s=>s.marketClaims},
+  {id:'fav',name:'心头好',icon:'♥',goal:n=>'收藏 '+n+' 张卡',steps:[5,20,50,80,100],value:()=>save.favorites.length},
+  {id:'gift',name:'礼物',icon:'🎁',goal:n=>'送出与领取礼物合计 '+n+' 次',steps:[1,5,10,15,20],value:s=>s.giftTotal},
+  /* 总阶梯不含本条共 171 阶，最高档 145 ≈ 85% */
+  {id:'total',name:'奖杯总成就',icon:'🏆',goal:n=>'累计达成 '+n+' 个奖杯阶梯（不含本条）',steps:[20,50,90,120,145],value:s=>s.totalDone},
 ];
-const MEDAL_COLORS=[['#e8ecf1','#8d98ac'],['#6aa8ff','#1d4fc0'],['#b98cff','#5a2ac0'],['#ffb347','#c96a08'],['#ffb3d1','#7a3fe0']];
+const MEDAL_COLORS=[['#e8ecf1','#8d98ac'],['#6aa8ff','#1d4fc0'],['#b98cff','#5a2ac0'],['#ffd76a','#c96a08'],['#ff8fc0','#5fc6e8']];
 function trophyProgress(t,s){
   const v=t.value(s);
   const done=t.steps.filter(n=>v>=n).length;
   return{v,done,next:t.steps[done]||null};
 }
-function checkTrophies(){
-  const s=trophyStats();
+function progressMap(s){
+  const map=new Map();let total=0;
   for(const t of TROPHIES){
-    const{done}=trophyProgress(t,s);
-    const seen=save.trophySeen[t.id]||0;
-    if(done>seen){
-      save.trophySeen[t.id]=done;
-      showBanner('🏆 奖杯达成：'+t.name,'已完成第 '+done+' 阶 · '+t.goal(t.steps[done-1]));
+    if(t.id==='total')continue;
+    const p=trophyProgress(t,s);map.set(t.id,p);total+=p.done;
+  }
+  s.totalDone=total;
+  map.set('total',trophyProgress(TROPHIES[TROPHIES.length-1],s));
+  return map;
+}
+function migrateTrophies(){
+  ensureAch();
+  if(save.ach.v)return;
+  const map=progressMap(trophyStats());
+  for(const t of TROPHIES)save.trophySeen[t.id]=map.get(t.id).done;
+  save.ach.v=1;
+}
+function checkTrophies(){
+  migrateTrophies();
+  /* 成就经验可能带来升级、再触发等级/总成就，循环扫到没有新达成为止 */
+  for(let guard=0;guard<8;guard++){
+    const map=progressMap(trophyStats());
+    let xp=0;const news=[];
+    for(const t of TROPHIES){
+      const{done}=map.get(t.id),seen=save.trophySeen[t.id]||0;
+      if(done>seen){
+        for(let i=seen;i<done;i++){
+          const tier=t.steps.length===1?4:i;
+          xp+=TROPHY_XP[tier];
+          news.push({t,tier,step:t.steps[i]});
+        }
+        save.trophySeen[t.id]=done;
+      }
     }
+    if(!news.length)break;
+    const ups=xp?gainCharge(xp,Math.max(...news.map(n=>n.tier))):0;
+    news.forEach(n=>showBanner('🏆 奖杯达成：'+n.t.name+' · '+TROPHY_TIER_NAMES[n.tier],
+      n.t.goal(n.step)+' · 经验 +'+TROPHY_XP[n.tier]));
+    if(ups>0){sfx('level');showBanner('升级！Lv.'+save.level.lv,'宝箱 +'+ups+' · 普通包高稀有概率提升')}
+    if(currentView==='trophy')renderTrophy();
   }
 }
 function renderTrophy(){
-  const s=trophyStats();let totalDone=0,totalSteps=0;
+  const map=progressMap(trophyStats());let totalDone=0,totalSteps=0;
   $('trophyList').innerHTML=TROPHIES.map(t=>{
-    const{v,done,next}=trophyProgress(t,s);totalDone+=done;totalSteps+=t.steps.length;
-    const medal=MEDAL_COLORS[Math.min(done,t.steps.length)-1]||['#e8ecf1','#8d98ac'];
+    const{v,done,next}=map.get(t.id);totalDone+=done;totalSteps+=t.steps.length;
+    const tierIdx=t.steps.length===1?(done?4:-1):done-1;
+    const medal=tierIdx<0?['#dfe3ea','#9aa3b2']:MEDAL_COLORS[tierIdx];
+    const medalStyle=tierIdx===4
+      ?'background:linear-gradient(135deg,#ff8fc0,#ffd76a 35%,#7be0a3 65%,#5fc6e8)'
+      :'--m1:'+medal[0]+';--m2:'+medal[1];
     const pct=next?Math.min(100,v/next*100):100;
-    return `<div class="trophy"><div class="medal" style="--m1:${medal[0]};--m2:${medal[1]}">${t.icon}</div>
-      <div class="tinfo"><b>${esc(t.name)}</b>
+    return `<div class="trophy"><div class="medal" style="${medalStyle}">${t.icon}</div>
+      <div class="tinfo"><b>${esc(t.name)}</b> <span class="tcount">${done}/${t.steps.length} 档${done?' · '+TROPHY_TIER_NAMES[tierIdx]:''}</span>
       <p>${next?esc(t.goal(next))+'（当前 '+v+'）':'全部达成 · 当前 '+v}</p>
       <div class="tbar"><i style="width:${pct}%"></i></div></div>
-      <div class="steps">${t.steps.map((n,i)=>`<i class="${i<done?'on':''}"></i>`).join('')}</div></div>`;
+      <div class="steps">${t.steps.map((n,i)=>`<i class="${i<done?'on s'+(t.steps.length===1?4:i):''}" title="${n}"></i>`).join('')}</div></div>`;
   }).join('');
   $('trophyCount').textContent=totalDone+' / '+totalSteps;
 }
@@ -3162,7 +3290,9 @@ $('oddsBtn').addEventListener('click',()=>{
     球员名字一律写全名、连名带姓，不只写常叫的单名；常用名和全名对不上的，卡背会标注常用名，图鉴里搜常用名也能找到。
     评分是他在这个时期里的巅峰评分，生涯荣誉写这一时期的全部荣誉，
     生涯轴只画这一支队的效力时期，红点标巅峰年份——国家队卡画国家队轴，俱乐部卡画俱乐部轴，不混合。
-    卡面上只显示「国家队」或「俱乐部」，从世界杯包、欧冠包里开出来的也一样。
+    大卡上显示「国家队」或「俱乐部」，从世界杯包、欧冠包里开出来的也一样；小卡不显示这个标签。
+    市场货架每 5 分钟重置，基础包 ×5 每 15 分钟送一次，两个倒计时分开算。
+    奖杯每条成就 5 档（白→蓝→紫→金→彩虹，全家福单档彩虹），达成弹横幅并给经验，奖杯页能看到每条的当前进度。
     图鉴的已收录、全部图鉴、我的收藏是平行的三档，下面的等级、国家队/俱乐部等细分只在当前这一档里筛选，不会跳档。
     没有保底，同一包也可能开出重复卡；重复卡会计数显示——小卡右下角、大卡右上角都标着已有几张，
     图鉴顶部和收藏统计里也有重复总数。卡池共 ${POOL.length} 张卡（国家队卡 ${POOL.filter(c=>c.type===0).length} 张 · 俱乐部卡 ${POOL.filter(c=>c.type===1).length} 张）：
@@ -3208,7 +3338,7 @@ function openGift(){
       msg.textContent='这个礼物码无效。';return}
     if(save.owned[id]){msg.textContent='你已经拥有这张卡了。';return}
     if(save.giftDay.count>=3){msg.textContent='今天的礼物已领完，明天再来。';return}
-    save.giftDay.count++;
+    save.giftDay.count++;ensureAch().giftClaimed++;
     const d={card:BY_ID.get(id),finish:Math.min(4,Number(finish)||0),isNew:true};
     commitDrawn([d]);afterOpen([d],0);
     closeDialog();
@@ -3246,13 +3376,15 @@ $('saveBtn').addEventListener('click',()=>{
       if(!data||typeof data!=='object'||!data.owned||!data.level)throw new Error('bad');
       const base=freshSave();
       save={...base,...data,market:{...base.market,...(data.market||{})},
-        level:{...base.level,...data.level},giftDay:{...base.giftDay,...(data.giftDay||{})}};
+        level:{...base.level,...data.level},giftDay:{...base.giftDay,...(data.giftDay||{})},
+        ach:{...base.ach,...(data.ach||{})},trophySeen:{...(data.trophySeen||{})}};
       /* 旧存档里的虚构球员卡直接清掉：图鉴只留真实球员 */
       Object.keys(save.owned).forEach(id=>{
         if(!BY_ID.has(id))delete save.owned[id];
         else delete save.owned[id].card;});
       save.favorites=(save.favorites||[]).filter(id=>BY_ID.has(id));
       Object.keys(save.packs).forEach(k=>{if(!PACKS[k]||!(save.packs[k]>0))delete save.packs[k]});
+      migrateTrophies();
       closeDialog();toast('导入成功，进度已恢复');
       renderHome();showView('home');
     }catch(e){$('saveMsg').textContent='导入失败：存档码不完整或格式不对。'}
@@ -3260,7 +3392,7 @@ $('saveBtn').addEventListener('click',()=>{
   let armed=false;
   $('resetBtn').addEventListener('click',e=>{
     if(!armed){armed=true;e.target.textContent='再次点击确认重开';return}
-    save=freshSave();closeDialog();toast('已重开新档，基础包 ×10');
+    save=freshSave();migrateTrophies();closeDialog();toast('已重开新档，基础包 ×10');
     renderHome();showView('home');
   });
 });
@@ -3276,6 +3408,7 @@ $('dlgBody').addEventListener('click',e=>{
 /* 结果总览被 Esc 等方式关掉时同样回主页，别落回卡片详情页 */
 $('dlg').addEventListener('close',()=>{
   if(batchOverviewOpen){batchOverviewOpen=false;showView('home');renderHome()}
+  if(pendingTrophyCheck){pendingTrophyCheck=false;checkTrophies()}
 });
 /* 底部导航 */
 document.querySelectorAll('.entry').forEach(e=>e.addEventListener('click',()=>{
@@ -3299,6 +3432,7 @@ setInterval(()=>{
   updateMarketBadge();
 },1000);
 /* 初始化 */
+migrateTrophies();
 marketState();
 $('marketGrid').dataset.slot=save.market.slot;
 renderHome();
